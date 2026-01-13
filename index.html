@@ -1,0 +1,445 @@
+
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>ObraJá - Profissionais de Confiança</title>
+    
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <!-- Babel for JSX -->
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+
+    <!-- Import Map -->
+    <script type="importmap">
+    {
+      "imports": {
+        "react": "https://aistudiocdn.com/react@^19.2.0",
+        "react-dom/client": "https://aistudiocdn.com/react-dom@^19.2.0/client",
+        "@google/genai": "https://aistudiocdn.com/@google/genai@^1.29.0",
+        "lucide-react": "https://unpkg.com/lucide-react@0.469.0/dist/umd/lucide-react.min.js"
+      }
+    }
+    </script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;600;700&display=swap');
+        body { font-family: 'Inter', sans-serif; background-color: #f8fafc; }
+        .service-card:hover { transform: translateY(-4px); }
+        .youtube-container {
+            position: relative;
+            padding-bottom: 56.25%; /* 16:9 aspect ratio */
+            height: 0;
+            overflow: hidden;
+        }
+        .youtube-container iframe {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            border-radius: 0.75rem;
+        }
+        .ai-chat-gradient {
+            background: linear-gradient(135deg, #fef08a 0%, #facc15 100%);
+        }
+    </style>
+</head>
+<body>
+    <div id="root"></div>
+
+    <script type="text/babel" data-type="module">
+        import React, { useState, useEffect, useRef } from 'react';
+        import ReactDOM from 'react-dom/client';
+        import { GoogleGenAI, Type } from "@google/genai";
+
+        // --- Mock Data ---
+        const CATEGORIES = [
+            { id: 'pedreiro', name: 'Pedreiro', icon: '🏗️', color: 'bg-orange-100 text-orange-600' },
+            { id: 'pintor', name: 'Pintor', icon: '🎨', color: 'bg-blue-100 text-blue-600' },
+            { id: 'encanador', name: 'Encanador', icon: '🚰', color: 'bg-cyan-100 text-cyan-600' },
+            { id: 'eletricista', name: 'Eletricista', icon: '⚡', color: 'bg-yellow-100 text-yellow-600' },
+            { id: 'jardineiro', name: 'Jardineiro', icon: '🌿', color: 'bg-green-100 text-green-600' }
+        ];
+
+        const PROFESSIONALS = [
+            { id: 1, name: 'Marcos Silva', category: 'pedreiro', rating: 4.8, jobs: 124, price: 'R$ 150/dia', bio: 'Especialista em reformas estruturais e acabamento fino.', playlistId: 'PL_X66jE-fR8-p1oG0X8Vf5_N9_p5I-l_y' },
+            { id: 2, name: 'Ana Oliveira', category: 'pintor', rating: 4.9, jobs: 89, price: 'R$ 120/dia', bio: 'Pintura decorativa, aplicação de textura e grafiato.', playlistId: 'PL_X66jE-fR89SgK0-V-z2U3rWv-uXW7pL' },
+            { id: 3, name: 'Ricardo Santos', category: 'encanador', rating: 4.7, jobs: 210, price: 'Sob consulta', bio: 'Detecção de vazamentos e instalações hidráulicas complexas.', playlistId: 'PL_X66jE-fR88Z8n_N_N_N_N_N_N_N_N' }
+        ];
+
+        // --- Components ---
+
+        const YouTubeEmbed = ({ url }) => {
+            // Extract Video ID or Playlist ID from URL
+            const getEmbedUrl = (input) => {
+                if (!input) return "";
+                // If it's a playlist link
+                if (input.includes("list=")) {
+                    const listId = input.split("list=")[1].split("&")[0];
+                    return `https://www.youtube.com/embed/videoseries?list=${listId}`;
+                }
+                // If it's a direct video link
+                const regExp = /^.*(youtu.be\/|v\/|u\/\w\/|embed\/|watch\?v=|\&v=)([^#\&\?]*).*/;
+                const match = input.match(regExp);
+                if (match && match[2].length === 11) {
+                    return `https://www.youtube.com/embed/${match[2]}`;
+                }
+                return "";
+            };
+
+            const embedUrl = getEmbedUrl(url);
+
+            if (!embedUrl) return (
+                <div className="bg-gray-100 rounded-xl p-8 text-center text-gray-500 italic">
+                    Nenhum vídeo ou playlist disponível.
+                </div>
+            );
+
+            return (
+                <div className="youtube-container shadow-lg">
+                    <iframe 
+                        src={embedUrl}
+                        title="YouTube video player" 
+                        frameBorder="0" 
+                        allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" 
+                        allowFullScreen
+                    ></iframe>
+                </div>
+            );
+        };
+
+        const AIChat = ({ onClose }) => {
+            const [input, setInput] = useState("");
+            const [messages, setMessages] = useState([
+                { role: 'ai', text: 'Olá! Sou o Mestre de Obras IA. Como posso ajudar com sua reforma hoje?' }
+            ]);
+            const [loading, setLoading] = useState(false);
+
+            const handleSend = async () => {
+                if (!input.trim() || loading) return;
+                const userText = input;
+                setInput("");
+                setMessages(prev => [...prev, { role: 'user', text: userText }]);
+                setLoading(true);
+
+                try {
+                    const ai = new GoogleGenAI({ apiKey: process.env.API_KEY });
+                    const response = await ai.models.generateContent({
+                        model: 'gemini-3-flash-preview',
+                        contents: userText,
+                        config: {
+                            systemInstruction: "Você é um mestre de obras experiente e prestativo. Ajude usuários com cálculos de materiais, dicas de reforma e escolha de profissionais. Responda de forma clara e profissional em Português do Brasil."
+                        }
+                    });
+                    setMessages(prev => [...prev, { role: 'ai', text: response.text }]);
+                } catch (e) {
+                    setMessages(prev => [...prev, { role: 'ai', text: 'Desculpe, tive um problema ao processar seu pedido. Tente novamente.' }]);
+                } finally {
+                    setLoading(false);
+                }
+            };
+
+            return (
+                <div className="fixed bottom-20 right-6 w-80 md:w-96 h-[500px] bg-white rounded-2xl shadow-2xl z-50 flex flex-col overflow-hidden border border-yellow-200">
+                    <div className="ai-chat-gradient p-4 text-gray-800 font-bold flex justify-between items-center">
+                        <div className="flex items-center gap-2">
+                            <span>🏗️</span> Mestre de Obras IA
+                        </div>
+                        <button onClick={onClose} className="text-gray-600 hover:text-black">&times;</button>
+                    </div>
+                    <div className="flex-1 overflow-y-auto p-4 space-y-4 bg-gray-50">
+                        {messages.map((m, i) => (
+                            <div key={i} className={`flex ${m.role === 'user' ? 'justify-end' : 'justify-start'}`}>
+                                <div className={`max-w-[85%] p-3 rounded-2xl text-sm ${m.role === 'user' ? 'bg-yellow-400 text-gray-900 rounded-tr-none' : 'bg-white text-gray-700 shadow-sm rounded-tl-none border border-gray-100'}`}>
+                                    {m.text}
+                                </div>
+                            </div>
+                        ))}
+                        {loading && <div className="text-xs text-gray-400 italic">O mestre está calculando...</div>}
+                    </div>
+                    <div className="p-4 bg-white border-t border-gray-100 flex gap-2">
+                        <input 
+                            value={input}
+                            onChange={(e) => setInput(e.target.value)}
+                            onKeyDown={(e) => e.key === 'Enter' && handleSend()}
+                            placeholder="Ex: Quantos tijolos para 5m²?"
+                            className="flex-1 bg-gray-100 rounded-full px-4 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-yellow-400"
+                        />
+                        <button onClick={handleSend} className="bg-yellow-400 p-2 rounded-full hover:bg-yellow-500 transition">
+                            🚀
+                        </button>
+                    </div>
+                </div>
+            );
+        };
+
+        const App = () => {
+            const [selectedCategory, setSelectedCategory] = useState(null);
+            const [view, setView] = useState('home'); // 'home' | 'pro-detail' | 'playlist-manager'
+            const [selectedPro, setSelectedPro] = useState(null);
+            const [playlistInput, setPlaylistInput] = useState("");
+            const [activePlaylist, setActivePlaylist] = useState("https://www.youtube.com/playlist?list=PL_X66jE-fR8-p1oG0X8Vf5_N9_p5I-l_y");
+            const [isAiOpen, setIsAiOpen] = useState(false);
+
+            const filteredPros = selectedCategory 
+                ? PROFESSIONALS.filter(p => p.category === selectedCategory) 
+                : PROFESSIONALS;
+
+            return (
+                <div className="min-h-screen pb-20">
+                    {/* Header */}
+                    <header className="bg-white border-b border-gray-200 sticky top-0 z-40">
+                        <div className="max-w-7xl mx-auto px-4 h-16 flex items-center justify-between">
+                            <h1 
+                                className="text-2xl font-bold text-yellow-500 cursor-pointer flex items-center gap-2"
+                                onClick={() => setView('home')}
+                            >
+                                <span className="bg-yellow-500 text-white p-1 rounded">Obra</span>Já
+                            </h1>
+                            <div className="hidden md:flex gap-6 text-sm font-semibold text-gray-600">
+                                <button onClick={() => setView('home')} className="hover:text-yellow-500">Início</button>
+                                <button onClick={() => setView('playlist-manager')} className="hover:text-yellow-500">Playlists / Cursos</button>
+                                <button className="hover:text-yellow-500">Meus Pedidos</button>
+                            </div>
+                            <div className="bg-gray-100 rounded-full w-10 h-10 flex items-center justify-center cursor-pointer">
+                                👤
+                            </div>
+                        </div>
+                    </header>
+
+                    <main className="max-w-7xl mx-auto px-4 py-8">
+                        {view === 'home' && (
+                            <>
+                                {/* Hero */}
+                                <div className="bg-yellow-400 rounded-3xl p-8 md:p-12 mb-12 flex flex-col md:flex-row items-center justify-between shadow-xl">
+                                    <div className="md:w-1/2 text-center md:text-left">
+                                        <h2 className="text-4xl md:text-5xl font-black text-gray-900 mb-4 leading-tight">
+                                            Reforma sem dor de cabeça.
+                                        </h2>
+                                        <p className="text-gray-800 text-lg mb-8 font-medium">
+                                            Encontre os melhores profissionais de obras e acabamento da sua região.
+                                        </p>
+                                        <div className="relative max-w-md mx-auto md:mx-0">
+                                            <input 
+                                                type="text" 
+                                                placeholder="Qual serviço você precisa hoje?"
+                                                className="w-full rounded-full py-4 px-6 shadow-lg focus:outline-none focus:ring-4 focus:ring-yellow-300"
+                                            />
+                                            <button className="absolute right-2 top-2 bg-gray-900 text-white px-6 py-2 rounded-full hover:bg-black transition">
+                                                Buscar
+                                            </button>
+                                        </div>
+                                    </div>
+                                    <div className="hidden md:block text-8xl grayscale opacity-30 select-none">
+                                        🏗️🛠️🧱
+                                    </div>
+                                </div>
+
+                                {/* Categories */}
+                                <section className="mb-12">
+                                    <h3 className="text-xl font-bold mb-6 flex items-center gap-2">
+                                        <span className="text-yellow-500">●</span> Categorias em Destaque
+                                    </h3>
+                                    <div className="grid grid-cols-2 md:grid-cols-5 gap-4">
+                                        {CATEGORIES.map(cat => (
+                                            <button 
+                                                key={cat.id}
+                                                onClick={() => setSelectedCategory(cat.id === selectedCategory ? null : cat.id)}
+                                                className={`service-card p-6 rounded-2xl transition-all flex flex-col items-center gap-3 border-2 ${selectedCategory === cat.id ? 'border-yellow-400 bg-yellow-50' : 'border-transparent bg-white shadow-sm hover:shadow-md'}`}
+                                            >
+                                                <span className="text-4xl">{cat.icon}</span>
+                                                <span className="font-bold text-gray-800">{cat.name}</span>
+                                            </button>
+                                        ))}
+                                    </div>
+                                </section>
+
+                                {/* Professionals List */}
+                                <section>
+                                    <h3 className="text-xl font-bold mb-6">
+                                        {selectedCategory 
+                                            ? `Profissionais para ${CATEGORIES.find(c => c.id === selectedCategory).name}`
+                                            : 'Profissionais Sugeridos'}
+                                    </h3>
+                                    <div className="grid md:grid-cols-3 gap-6">
+                                        {filteredPros.map(pro => (
+                                            <div key={pro.id} className="bg-white rounded-3xl p-6 shadow-sm border border-gray-100 hover:shadow-xl transition-shadow cursor-pointer" onClick={() => { setSelectedPro(pro); setView('pro-detail'); }}>
+                                                <div className="flex justify-between items-start mb-4">
+                                                    <div className="bg-yellow-100 w-16 h-16 rounded-2xl flex items-center justify-center text-3xl">
+                                                        👤
+                                                    </div>
+                                                    <div className="bg-green-100 text-green-700 text-xs font-bold px-3 py-1 rounded-full uppercase">
+                                                        Disponível
+                                                    </div>
+                                                </div>
+                                                <h4 className="text-xl font-bold text-gray-900">{pro.name}</h4>
+                                                <p className="text-gray-500 text-sm mb-4 capitalize">
+                                                    {CATEGORIES.find(c => c.id === pro.category).name} • ⭐ {pro.rating} ({pro.jobs} obras)
+                                                </p>
+                                                <p className="text-gray-600 text-sm line-clamp-2 mb-6">
+                                                    {pro.bio}
+                                                </p>
+                                                <div className="flex justify-between items-center">
+                                                    <span className="font-bold text-gray-900">{pro.price}</span>
+                                                    <button className="bg-yellow-400 text-gray-900 font-bold px-4 py-2 rounded-xl hover:bg-yellow-500 transition">
+                                                        Ver Perfil
+                                                    </button>
+                                                </div>
+                                            </div>
+                                        ))}
+                                    </div>
+                                </section>
+                            </>
+                        )}
+
+                        {view === 'pro-detail' && selectedPro && (
+                            <div className="animate-in fade-in slide-in-from-bottom-4 duration-500">
+                                <button 
+                                    onClick={() => setView('home')}
+                                    className="mb-6 flex items-center gap-2 text-gray-500 hover:text-black transition"
+                                >
+                                    ← Voltar para listagem
+                                </button>
+                                <div className="grid md:grid-cols-3 gap-8">
+                                    <div className="md:col-span-1 space-y-6">
+                                        <div className="bg-white rounded-3xl p-8 shadow-sm border border-gray-100 text-center">
+                                            <div className="bg-yellow-50 w-24 h-24 rounded-full mx-auto mb-4 flex items-center justify-center text-5xl">
+                                                👤
+                                            </div>
+                                            <h2 className="text-2xl font-bold">{selectedPro.name}</h2>
+                                            <p className="text-yellow-600 font-semibold mb-4 uppercase text-xs tracking-widest">
+                                                {selectedPro.category} Especialista
+                                            </p>
+                                            <div className="flex justify-center gap-4 text-sm mb-6">
+                                                <div className="text-center">
+                                                    <div className="font-bold">⭐ {selectedPro.rating}</div>
+                                                    <div className="text-gray-400 text-xs text-nowrap">Avaliação</div>
+                                                </div>
+                                                <div className="w-px h-8 bg-gray-200"></div>
+                                                <div className="text-center">
+                                                    <div className="font-bold">{selectedPro.jobs}+</div>
+                                                    <div className="text-gray-400 text-xs">Obras</div>
+                                                </div>
+                                            </div>
+                                            <button className="w-full bg-gray-900 text-white font-bold py-4 rounded-2xl hover:bg-black transition shadow-lg">
+                                                Contratar Agora
+                                            </button>
+                                        </div>
+                                        <div className="bg-white rounded-3xl p-6 shadow-sm border border-gray-100">
+                                            <h5 className="font-bold mb-4">Especialidades</h5>
+                                            <div className="flex flex-wrap gap-2">
+                                                <span className="bg-gray-100 text-gray-600 px-3 py-1 rounded-full text-xs">Gesso</span>
+                                                <span className="bg-gray-100 text-gray-600 px-3 py-1 rounded-full text-xs">Porcelanato</span>
+                                                <span className="bg-gray-100 text-gray-600 px-3 py-1 rounded-full text-xs">Hidráulica</span>
+                                            </div>
+                                        </div>
+                                    </div>
+                                    <div className="md:col-span-2 space-y-8">
+                                        <div className="bg-white rounded-3xl p-8 shadow-sm border border-gray-100">
+                                            <h3 className="text-2xl font-bold mb-4">Sobre o Profissional</h3>
+                                            <p className="text-gray-600 leading-relaxed">
+                                                {selectedPro.bio} Com mais de 10 anos de experiência no mercado de construção civil, foco na qualidade e no cumprimento de prazos. Utilizo as melhores técnicas para garantir a satisfação total do cliente.
+                                            </p>
+                                        </div>
+
+                                        {/* Portfólio de Vídeos (YouTube Section) */}
+                                        <div className="bg-white rounded-3xl p-8 shadow-sm border border-gray-100">
+                                            <div className="flex justify-between items-center mb-6">
+                                                <h3 className="text-2xl font-bold">Portfólio em Vídeo</h3>
+                                                <span className="bg-red-100 text-red-600 text-[10px] font-black px-2 py-0.5 rounded-md uppercase">YouTube</span>
+                                            </div>
+                                            <YouTubeEmbed url={`https://www.youtube.com/playlist?list=${selectedPro.playlistId}`} />
+                                            <p className="mt-4 text-sm text-gray-400 italic">
+                                                Assista aos últimos trabalhos e dicas de execução deste profissional.
+                                            </p>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        )}
+
+                        {view === 'playlist-manager' && (
+                            <div className="max-w-4xl mx-auto space-y-8">
+                                <div className="text-center mb-12">
+                                    <h2 className="text-3xl font-black mb-4">Central de Playlists e Tutoriais</h2>
+                                    <p className="text-gray-600">Crie sua própria lista de vídeos para referência ou treinamento.</p>
+                                </div>
+
+                                <div className="bg-white rounded-3xl p-8 shadow-xl border border-yellow-100">
+                                    <h3 className="text-xl font-bold mb-4">Configurar Sua Playlist</h3>
+                                    <div className="flex flex-col md:flex-row gap-4 mb-8">
+                                        <input 
+                                            type="text" 
+                                            value={playlistInput}
+                                            onChange={(e) => setPlaylistInput(e.target.value)}
+                                            placeholder="Cole o link do YouTube (Vídeo ou Playlist)"
+                                            className="flex-1 border-2 border-gray-100 rounded-2xl px-6 py-4 focus:border-yellow-400 outline-none transition-all"
+                                        />
+                                        <button 
+                                            onClick={() => { if(playlistInput) { setActivePlaylist(playlistInput); setPlaylistInput(""); } }}
+                                            className="bg-gray-900 text-white font-bold px-8 py-4 rounded-2xl hover:bg-black transition shadow-md"
+                                        >
+                                            Carregar
+                                        </button>
+                                    </div>
+
+                                    <div className="space-y-4">
+                                        <div className="flex items-center justify-between">
+                                            <h4 className="font-bold text-gray-700">Visualização Atual:</h4>
+                                            <span className="text-xs bg-yellow-100 text-yellow-700 px-3 py-1 rounded-full font-bold">Modo Player</span>
+                                        </div>
+                                        <YouTubeEmbed url={activePlaylist} />
+                                    </div>
+                                </div>
+
+                                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                                    <div className="bg-blue-50 p-6 rounded-3xl border border-blue-100">
+                                        <h4 className="font-bold text-blue-800 mb-2">Dica do Profissional</h4>
+                                        <p className="text-sm text-blue-700">Playlists do YouTube são ótimas para mostrar o "antes e depois" de suas obras de forma dinâmica.</p>
+                                    </div>
+                                    <div className="bg-purple-50 p-6 rounded-3xl border border-purple-100">
+                                        <h4 className="font-bold text-purple-800 mb-2">Como encontrar o ID?</h4>
+                                        <p className="text-sm text-purple-700">O ID da playlist é o código que aparece após "list=" na URL do seu navegador.</p>
+                                    </div>
+                                </div>
+                            </div>
+                        )}
+                    </main>
+
+                    {/* Floating AI Action Button */}
+                    <button 
+                        onClick={() => setIsAiOpen(!isAiOpen)}
+                        className={`fixed bottom-6 right-6 p-4 rounded-full shadow-2xl transition-all duration-300 z-50 ${isAiOpen ? 'bg-gray-900 rotate-45' : 'bg-yellow-400 hover:scale-110'}`}
+                    >
+                        {isAiOpen ? <span className="text-white text-2xl">✕</span> : <span className="text-gray-900 text-2xl">👷‍♂️</span>}
+                        {!isAiOpen && <span className="absolute -top-1 -right-1 bg-red-500 w-4 h-4 rounded-full animate-ping"></span>}
+                    </button>
+
+                    {isAiOpen && <AIChat onClose={() => setIsAiOpen(false)} />}
+
+                    {/* Simple Bottom Bar (Mobile) */}
+                    <nav className="md:hidden fixed bottom-0 w-full bg-white border-t border-gray-100 h-16 flex items-center justify-around z-40">
+                        <button onClick={() => setView('home')} className={`flex flex-col items-center gap-1 ${view === 'home' ? 'text-yellow-500' : 'text-gray-400'}`}>
+                            <span className="text-xl">🏠</span>
+                            <span className="text-[10px] font-bold">Início</span>
+                        </button>
+                        <button onClick={() => setView('playlist-manager')} className={`flex flex-col items-center gap-1 ${view === 'playlist-manager' ? 'text-yellow-500' : 'text-gray-400'}`}>
+                            <span className="text-xl">📺</span>
+                            <span className="text-[10px] font-bold">Cursos</span>
+                        </button>
+                        <button className="flex flex-col items-center gap-1 text-gray-400">
+                            <span className="text-xl">📅</span>
+                            <span className="text-[10px] font-bold">Pedidos</span>
+                        </button>
+                    </nav>
+                </div>
+            );
+        };
+
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(<React.StrictMode><App /></React.StrictMode>);
+    </script>
+</body>
+</html>
